@@ -112,6 +112,8 @@ export class HubStore {
       );
       CREATE INDEX IF NOT EXISTS requests_by_time ON requests(created_at DESC);
       CREATE INDEX IF NOT EXISTS requests_by_machine_state ON requests(machine, state);
+      CREATE INDEX IF NOT EXISTS requests_by_state ON requests(state);
+      CREATE INDEX IF NOT EXISTS requests_by_machine_time ON requests(machine, created_at DESC);
       CREATE UNIQUE INDEX IF NOT EXISTS requests_idem ON requests(principal, machine, tool, idempotency_key)
         WHERE idempotency_key IS NOT NULL;
     `);
@@ -247,7 +249,8 @@ export class HubStore {
 
   unknownRequestsFor(machine: string): RequestRow[] {
     return this.db
-      .prepare("SELECT * FROM requests WHERE machine = ? AND state IN ('dispatched', 'accepted', 'dispatched_unknown') ORDER BY created_at")
+      // The time index otherwise makes SQLite scan a machine's entire history on reconnect.
+      .prepare("SELECT * FROM requests INDEXED BY requests_by_machine_state WHERE machine = ? AND state IN ('dispatched', 'accepted', 'dispatched_unknown') ORDER BY created_at")
       .all(machine) as unknown as RequestRow[];
   }
 
