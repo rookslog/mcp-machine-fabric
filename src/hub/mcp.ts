@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { ToolOutcome } from "../shared/protocol.js";
-import { AGENT_TOOLS, type AgentToolSpec, type Effect } from "../shared/tools.js";
+import { AGENT_TOOLS, findAgentTool, type AgentToolSpec, type Effect } from "../shared/tools.js";
 import type { Registry } from "./registry.js";
 import { newRequestId, summarizeArgs, type HubStore, type RequestRow } from "./store.js";
 
@@ -62,6 +62,20 @@ export function allowedMachineNames(enrolled: readonly string[], scopes: readonl
 
 export function isOwnerLevelCaller(caller: CallerInfo): boolean {
   return hasAllMachineAccess(caller.scopes) && caller.scopes.includes("fabric:exec");
+}
+
+/**
+ * A principal is an OAuth client, not one grant: a client that once held
+ * fabric:exec and now holds only fabric:read must not read the old output back.
+ */
+function visibleOutcome(caller: CallerInfo, row: RequestRow): ToolOutcome | null {
+  if (!row.outcome_json) return null;
+  const outcome = JSON.parse(row.outcome_json) as ToolOutcome;
+  const spec = findAgentTool(row.tool);
+  const needed = spec ? (spec.scope ?? SCOPE_FOR_EFFECT[spec.effect]) : "fabric:exec";
+  if (caller.scopes.includes(needed)) return outcome;
+  if (outcome.ok) return { ok: true, text: `[output withheld: this connection does not hold ${needed}]` };
+  return { ok: false, code: outcome.code, message: `[details withheld: this connection does not hold ${needed}]` };
 }
 
 function canSeeRequest(caller: CallerInfo, allowedMachines: readonly string[], row: RequestRow): boolean {
@@ -160,7 +174,7 @@ export function createMcpServer(ctx: McpContext, caller: CallerInfo): McpServer 
       const allowed = new Set(machines);
       const health = ctx.registry.allHealth().filter((machine) => allowed.has(machine.machine));
       const lines = health.map((h) => {
-        const pol = h.agent ? ` roots=${h.agent.policy.roots.join(",")}${h.agent.policy.read_only ? " READ-ONLY" : ""}${h.agent.policy.allow_exec ? "" : " no-exec"}` : "";
+        const pol = h.agent ? ` roots=${h.agent.policy.roots.join(",")} denied=${(h.agent.policy.deny_paths ?? []).join(",")}${h.agent.policy.read_only ? " READ-ONLY" : ""}${h.agent.policy.allow_exec ? "" : " no-exec"}` : "";
         const where = h.agent ? ` ${h.agent.platform}/${h.agent.arch} host=${h.agent.hostname}` : "";
         return `${h.machine}: ${h.ready ? "READY" : `NOT READY (${h.reason})`}${where}${h.heartbeat_rtt_ms !== null ? ` rtt=${h.heartbeat_rtt_ms}ms` : ""}${pol}`;
       });
@@ -183,7 +197,7 @@ export function createMcpServer(ctx: McpContext, caller: CallerInfo): McpServer 
       const row = ctx.store.getRequest(request_id);
       if (!row || !canSeeRequest(caller, machines, row)) return hubError(`No request with id ${request_id}.`, { request_id });
       const view = requestRowView(row);
-      const outcome = row.outcome_json ? (JSON.parse(row.outcome_json) as ToolOutcome) : null;
+      const outcome = visibleOutcome(caller, row);
       const text =
         `${row.request_id} ${row.tool} on ${row.machine}: ${row.state}` +
         (outcome ? `\n${outcome.ok ? outcome.text : `Error (${outcome.code}): ${outcome.message}`}` : "");

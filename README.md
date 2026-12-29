@@ -59,7 +59,11 @@ Tools carry MCP annotations (`readOnlyHint`, `destructiveHint`,
 
 ## Quick start
 
-Requires Node.js ≥ 22.13 on the hub and on each agent machine.
+Requires Node.js ≥ 22.13 on the hub and on each agent machine. On non-Linux
+POSIX agents (including macOS), creating directories or missing parent
+directories also requires `python3` for its standard-library descriptor-relative
+mkdir operation. Those operations fail closed if Python is unavailable. See
+[SECURITY.md](SECURITY.md) for path-policy and local-writer limits.
 
 ```bash
 git clone https://github.com/rookslog/mcp-machine-fabric && cd mcp-machine-fabric
@@ -74,8 +78,9 @@ mmf passphrase                           # owner passphrase for OAuth consent (s
 MMF_PUBLIC_URL=https://hub.example.ts.net:8443 mmf hub --port 8787
 ```
 
-Enter a passphrase of at least 12 characters and finish standard input with
-Ctrl-D before starting the hub.
+Type a passphrase of at least 12 characters (nothing is shown), press Enter,
+then type it again and press Enter; Ctrl-D cancels. Do this before starting the
+hub.
 Leave the hub running. In a second terminal, return to the checkout and recreate
 the shell-local alias before running the remaining hub commands:
 
