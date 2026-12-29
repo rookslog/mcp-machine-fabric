@@ -78,8 +78,9 @@ mmf passphrase                           # owner passphrase for OAuth consent (s
 MMF_PUBLIC_URL=https://hub.example.ts.net:8443 mmf hub --port 8787
 ```
 
-Enter a passphrase of at least 12 characters and finish standard input with
-Ctrl-D before starting the hub.
+Type a passphrase of at least 12 characters (nothing is shown), press Enter,
+then type it again and press Enter; Ctrl-D cancels. Do this before starting the
+hub.
 Leave the hub running. In a second terminal, return to the checkout and recreate
 the shell-local alias before running the remaining hub commands:
 
