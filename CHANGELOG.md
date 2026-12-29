@@ -26,6 +26,14 @@ All notable changes to this project are documented in this file.
   print the previous `current` target. Unique staging and an installer lock
   protect failed and concurrent installs; symlink changes support Linux and
   stock macOS bash 3.2 without GNU `mv` flags.
+- Delivery findings from the 2026-10-26 Codex review: persist acknowledgement
+  history and result-cache retention horizons; prevent overlapping state-dir
+  owners; bind every result/recovery to its dispatch state directory; claim
+  duplicate request ids synchronously; keep terminal ledger states monotonic
+  and settle pending callers when recovery supplies their outcome.
+- Unavailable/denied requests finalize directly as `not_dispatched`, preserving
+  retry behavior under terminal-state guards. Legacy unresolved history migrates
+  conservatively, so uncertain acknowledgement history keeps its key.
 
 ### Documentation
 
@@ -35,6 +43,12 @@ All notable changes to this project are documented in this file.
   backup permissions, and automated procedure tests with explicit missing-CLI
   skips. Service-manager, Docker restore, macOS runtime and schema-change
   rollback remain outside this exercise.
+
+### Operations
+
+- Agents hold an exclusive lock on their state directory and drain handlers on
+  graceful stop. The lock ends with the process, so a crashed agent restarts by
+  itself; see [delivery semantics](docs/PROTOCOL.md#request-lifecycle).
 
 ## 0.1.0 - 2026-10-08
 
