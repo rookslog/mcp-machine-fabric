@@ -127,8 +127,13 @@ export function createHub(opts: HubOptions): Hub {
   app.get("/mcp", methodNotAllowed);
   app.delete("/mcp", methodNotAllowed);
 
-  app.use((_error: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
+  app.use((error: unknown, req: Request, res: Response, _next: express.NextFunction) => {
+    // Body-parser errors carry a 4xx status: the request was bad, not the hub.
+    const status = (error as { status?: unknown } | null)?.status;
+    const clientError = typeof status === "number" && status >= 400 && status < 500;
+    if (!clientError) log("request failed", { method: req.method, path: req.path, error: String(error) });
     if (res.headersSent) { res.end(); return; }
+    if (clientError) { res.status(status).json({ error: "Invalid request" }); return; }
     res.status(500).json({ error: "Internal server error" });
   });
 
@@ -137,8 +142,16 @@ export function createHub(opts: HubOptions): Hub {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
 
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const url = new URL(req.url ?? "/", "http://hub");
-    if (url.pathname !== "/agent") {
+    // Node drops its own error listener on upgrade. Without one here, a peer that
+    // resets the socket before authenticating would crash the whole hub.
+    socket.on("error", () => socket.destroy());
+    let url: URL | null = null;
+    try {
+      url = new URL(req.url ?? "/", "http://hub");
+    } catch {
+      // An unparseable target such as "//" gets the same 404 as any other path.
+    }
+    if (url?.pathname !== "/agent") {
       socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
       return;
     }

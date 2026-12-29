@@ -3,7 +3,7 @@
 // command output and call outcomes straight off the agent's state directory,
 // bypassing both the per-principal audit filter and "job output requires
 // fabric:exec". Expected to FAIL on e2c9e77.
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { Agent } from "../src/agent/agent.js";
@@ -69,6 +69,6 @@ test("a fabric:read caller cannot read another principal's command output from t
     expect(out.structuredContent).toMatchObject({ error_code: "policy_denied" });
   }
   const machines = await call(reader, "list_machines", {});
-  expect(machines.structuredContent).toMatchObject({ machines: [expect.objectContaining({ agent: expect.objectContaining({ policy: expect.objectContaining({ deny_paths: expect.arrayContaining([stateDir, tokenFile, nodePath.dirname(tokenFile)]) }) }) })] });
+  expect(machines.structuredContent).toMatchObject({ machines: [expect.objectContaining({ agent: expect.objectContaining({ policy: expect.objectContaining({ deny_paths: expect.arrayContaining([await realpath(stateDir), await realpath(tokenFile), await realpath(nodePath.dirname(tokenFile))]) }) }) })] });
   expect(leaked, `fabric:read caller read another principal's command output from:\n${leaked}`).toBe("");
 }, 30_000);

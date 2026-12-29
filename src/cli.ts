@@ -16,7 +16,7 @@ const USAGE = `mcp-machine-fabric ${VERSION}
 
 Hub (run on the always-on host):
   mmf hub [--port 8787] [--host 127.0.0.1] [--public-url URL] [--data-dir DIR]
-  mmf passphrase                      set the owner passphrase (read from stdin)
+  mmf passphrase                      set the owner passphrase (asked twice; or piped on stdin)
   mmf device add <name>               enroll a machine; prints its device token ONCE
   mmf device list | revoke <name>
   mmf token create <name> [--scopes fabric:read,fabric:write,fabric:exec] [--machines a,b]

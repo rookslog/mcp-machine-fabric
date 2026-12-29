@@ -33,7 +33,7 @@ import {
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import type { ToolErrorCode, ToolOutcome } from "../shared/protocol.js";
-import { checkPath, PolicyError, type Policy } from "./policy.js";
+import { checkPath, isWithin, PolicyError, type Policy } from "./policy.js";
 
 export type FsToolName =
   | "read_file"
@@ -265,6 +265,12 @@ async function listDirectoryTool(policy: Policy, args: Record<string, any>): Pro
 }
 
 async function getFileInfoTool(policy: Policy, args: Record<string, any>): Promise<ToolOutcome> {
+  const checked = await checkedPath(policy, args.path, "read");
+  const plain = await lstat(checked);
+  if (!plain.isFile() && !plain.isDirectory()) {
+    const data = { path: checked, type: fileType(plain), size: plain.size, mode: (plain.mode & 0o7777).toString(8), mtime: plain.mtime.toISOString() };
+    return { ok: true, text: `${checked}: ${data.type}, ${data.size} bytes, mode ${data.mode}, modified ${data.mtime}`, data };
+  }
   const opened = await openVerifiedFile(policy, args.path, "read");
   try {
     const { info } = opened;
@@ -308,7 +314,15 @@ async function searchFilesTool(
       // Never return rg's path-read content: reopen and read through our own
       // descriptor. A swap back from a symlink cannot preserve leaked rg text.
       const matches: SearchMatch[] = [];
+      let truncated = rgResult.truncated;
+      const linesByPath = new Map<string, string[] | null>();
       for (const match of rgResult.matches) {
+        const known = linesByPath.get(match.path);
+        if (match.line !== undefined && known !== undefined) {
+          const line = known?.[match.line - 1];
+          if (line !== undefined && contentRegex?.test(line)) matches.push({ path: match.path, line: match.line, text: line });
+          continue;
+        }
         let opened: VerifiedFile | undefined;
         try {
           const before = await lstat(match.path);
@@ -317,15 +331,17 @@ async function searchFilesTool(
           if (match.line === undefined) matches.push({ path: match.path });
           else if (opened.info.size < MAX_SEARCH_TEXT_BYTES) {
             const content = await opened.handle.readFile();
-            if (isBinary(content)) continue;
-            const line = textLines(content.toString("utf8"))[match.line - 1];
+            if (isBinary(content)) { linesByPath.set(match.path, null); continue; }
+            const lines = textLines(content.toString("utf8"));
+            linesByPath.set(match.path, lines);
+            const line = lines[match.line - 1];
             if (line !== undefined && contentRegex?.test(line)) matches.push({ path: match.path, line: match.line, text: line });
-          }
+          } else { linesByPath.set(match.path, null); truncated = true; }
         } catch (error) {
           if (!(error instanceof PolicyError) && !["ENOENT", "ELOOP", "ENOTDIR"].includes(errorCode(error) ?? "")) throw error;
         } finally { await opened?.handle.close(); }
       }
-      const result = { matches, truncated: rgResult.truncated };
+      const result = { matches, truncated };
       return { ok: true, text: searchText(result), data: { ...result, engine: "ripgrep" } };
     }
   }
@@ -602,6 +618,10 @@ async function movePathTool(policy: Policy, args: Record<string, any>, options: 
   return await withMutationLock(async () => {
     const checkedSource = await checkedPath(policy, args.source, "write");
     const checkedDestination = await checkedPath(policy, args.destination, "write");
+    // Moving a folder that contains a private path would make it readable under its new name.
+    if ((policy.deny_paths ?? []).some((denied) => isWithin(checkedSource, denied))) {
+      throw new PolicyError("folder contains a path private to Machine Fabric");
+    }
     try {
       await lstat(checkedDestination);
       throw new ExpectedFailure("conflict", `destination already exists: ${checkedDestination}`);
@@ -710,6 +730,9 @@ async function readVerifiedDirectory(policy: Policy, requested: string) {
 
 async function createDirectoriesVerified(policy: Policy, requested: string): Promise<void> {
   const target = await checkedPath(policy, requested, "write");
+  // An allowed root the owner configured may not exist yet; create it first.
+  const root = policy.roots.find((candidate) => isWithin(candidate, target));
+  if (root) await mkdir(root, { recursive: true });
   const missing: string[] = [];
   let ancestor = target;
   for (;;) {

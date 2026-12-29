@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import nodePath from "node:path";
@@ -173,6 +174,14 @@ export class Executor {
   }
 }
 
+function realpathOrSelf(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
 /** Outbound connection to the hub with reconnect, heartbeat replies, and recovery. */
 export class Agent {
   readonly executor: Executor;
@@ -193,7 +202,12 @@ export class Agent {
 
   constructor(private opts: AgentOptions) {
     if (opts.tokenFile) {
-      opts.policy.deny_paths = [...(opts.policy.deny_paths ?? []), nodePath.resolve(opts.tokenFile), nodePath.dirname(nodePath.resolve(opts.tokenFile))];
+      const tokenFile = nodePath.resolve(opts.tokenFile);
+      opts.policy.deny_paths = [...(opts.policy.deny_paths ?? []), tokenFile];
+      // Hide the folder too (temporary or older copies of the token), unless a
+      // root is that folder or lies inside it: then every file would be denied.
+      const folder = realpathOrSelf(nodePath.dirname(tokenFile));
+      if (!opts.policy.roots.some((root) => isWithin(folder, realpathOrSelf(root)))) opts.policy.deny_paths.push(folder);
     }
     this.executor = new Executor(opts.policy, opts.stateDir, opts.capacity);
     this.cache = new ResultCache(nodePath.join(opts.stateDir, "results"), this.startedAt);

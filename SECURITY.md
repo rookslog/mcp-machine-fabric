@@ -3,6 +3,11 @@
 This project lets remote clients read and write files and run commands on your
 machines. Protect the hub URL and tokens according to their granted scopes.
 A token with execution scope can run a shell as the agent OS user.
+A token with write scope can usually reach the same power: if an allowed root
+holds files that run on their own (shell start-up files, `~/.ssh/authorized_keys`,
+service units), writing one of them runs code as that user. With the default root
+(the whole home folder), treat `fabric:write` as equal to a shell. The hub alone
+checks token scopes; an agent does not see them and enforces only its own policy.
 
 ## Reporting a vulnerability
 
@@ -27,7 +32,8 @@ public issue for anything exploitable. We aim to acknowledge within 7 days.
   visibility.
 - **Agent-side policy** (allowed roots after symlink resolution, read-only
   mode, exec on/off) is enforced on the controlled machine itself. File tools
-  always deny the agent state directory, its token file and token-file directory,
+  always deny the agent state directory, its token file, the token file's folder
+  (unless an allowed root is that folder or lies inside it; then only the file),
   `~/.config/mmf`, and the local hub data directory (`MMF_DATA_DIR`, default
   `~/.local/share/mmf-hub`), even under a broader allowed root. Denials apply
   after realpath resolution, including symlink aliases, and are advertised in
