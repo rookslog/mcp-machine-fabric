@@ -4,8 +4,28 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Security
+
+- Deny agent state, device-token/config paths and local hub data through every
+  file tool, including symlink aliases; advertise exclusions in machine policy.
+- Serialize asynchronous consent passphrase checks with IPv6 /64 and global
+  failure budgets, keeping the hub event loop responsive during guessing bursts.
+- Evict stale/unused OAuth registrations without dropping active consent or
+  grants; reject empty/invalid PAT scopes and unknown machine restrictions.
+- Harden search, metadata, listing and directory creation against path swaps;
+  reread ripgrep matches through checked descriptors. Non-Linux directory
+  creation requires Python 3's standard-library descriptor-relative mkdir.
+- Return generic hub errors, validate authorization bodies, and render invalid
+  scope approvals on the consent page.
+- Read interactive owner passphrases without echo and require confirmation.
+
 ### Fixed
 
+- Release installs preserve existing directories, verify complete candidate
+  contents before reuse, identify dirty source contents in release names, and
+  print the previous `current` target. Unique staging and an installer lock
+  protect failed and concurrent installs; symlink changes support Linux and
+  stock macOS bash 3.2 without GNU `mv` flags.
 - Delivery findings from the 2026-10-26 Codex review: persist acknowledgement
   history and result-cache retention horizons; prevent overlapping state-dir
   owners; bind every result/recovery to its dispatch state directory; claim
@@ -14,6 +34,15 @@ All notable changes to this project are documented in this file.
 - Unavailable/denied requests finalize directly as `not_dispatched`, preserving
   retry behavior under terminal-state guards. Legacy unresolved history migrates
   conservatively, so uncertain acknowledgement history keeps its key.
+
+### Documentation
+
+- Exercised source SQLite backup/restore after graceful and crash stops, and
+  source release upgrade/rollback, with a real isolated hub and agent on Linux.
+  Added executable restore/rollback commands, WAL sidecar handling, private
+  backup permissions, and automated procedure tests with explicit missing-CLI
+  skips. Service-manager, Docker restore, macOS runtime and schema-change
+  rollback remain outside this exercise.
 
 ### Operations
 

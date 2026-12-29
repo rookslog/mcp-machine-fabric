@@ -20,7 +20,7 @@ interface ScriptResult {
   stderr: string;
 }
 
-async function makeSandbox(): Promise<{ root: string; home: string; temp: string; runtimeEnv: string; mcpUrl: string; healthAddr: string }> {
+async function makeSandbox(): Promise<{ root: string; home: string; temp: string; runtimeEnv: string }> {
   const root = await mkdtemp(path.join(tmpdir(), "mmf-openai-tunnel-test-"));
   tempRoots.add(root);
   const home = path.join(root, "home");
@@ -29,12 +29,20 @@ async function makeSandbox(): Promise<{ root: string; home: string; temp: string
   await Promise.all([mkdir(home), mkdir(temp)]);
   await writeFile(runtimeEnv, "CONTROL_PLANE_API_KEY=dry-run-control-plane-key\n", { mode: 0o600 });
   await chmod(runtimeEnv, 0o600);
-  const mcpUrl = await startMcpServer(404);
-  const healthProbe = createServer();
-  await new Promise<void>((resolve) => healthProbe.listen(0, "127.0.0.1", resolve));
-  const healthPort = (healthProbe.address() as { port: number }).port;
-  await new Promise<void>((resolve) => healthProbe.close(() => resolve()));
-  return { root, home, temp, runtimeEnv, mcpUrl, healthAddr: `127.0.0.1:${healthPort}` };
+  return { root, home, temp, runtimeEnv };
+}
+
+async function ephemeralHealthAddress(): Promise<string> {
+  const probe = createServer();
+  await new Promise<void>((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", resolve);
+  });
+  const address = probe.address();
+  if (!address || typeof address === "string") throw new Error("expected an ephemeral health address");
+  const port = address.port;
+  await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+  return `127.0.0.1:${port}`;
 }
 
 async function runScript(
@@ -42,8 +50,11 @@ async function runScript(
   sandbox: Awaited<ReturnType<typeof makeSandbox>>,
   env: NodeJS.ProcessEnv = {},
 ): Promise<ScriptResult> {
+  // Doctor binds this listener even during preflight. Do not contend with a
+  // live tunnel or another test using the production default health port.
+  if (!args.includes("--health")) args = [...args, "--health", await ephemeralHealthAddress()];
   return await new Promise((resolve, reject) => {
-    const child = spawn("bash", [setupScript, "--health", sandbox.healthAddr, ...args], {
+    const child = spawn("bash", [setupScript, ...args], {
       cwd: repoRoot,
       env: {
         ...process.env,
@@ -51,7 +62,6 @@ async function runScript(
         TMPDIR: sandbox.temp,
         OPENAI_TUNNEL_RUNTIME_ENV: sandbox.runtimeEnv,
         TUNNEL_CLIENT_BIN: tunnelClient,
-        MMF_TUNNEL_MCP_URL: sandbox.mcpUrl,
         ...env,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -123,8 +133,9 @@ afterEach(async () => {
 describe.skipIf(!tunnelClientAvailable)("setup-openai-tunnel.sh", () => {
   test("dry-run writes an isolated PAT-header profile and unit preview without touching systemd", async () => {
     const sandbox = await makeSandbox();
+    const health = await ephemeralHealthAddress();
     const result = await runScript(
-      ["tunnel_0123456789abcdef", "--profile", "mmf-hub", "--health", sandbox.healthAddr, "--dry-run"],
+      ["tunnel_0123456789abcdef", "--profile", "mmf-hub", "--health", health, "--dry-run"],
       sandbox,
     );
 
@@ -142,8 +153,8 @@ describe.skipIf(!tunnelClientAvailable)("setup-openai-tunnel.sh", () => {
     const unitText = await readFile(unit, "utf8");
 
     expect(profileText).toContain('tunnel_id: "tunnel_0123456789abcdef"');
-    expect(profileText).toContain(`listen_addr: "${sandbox.healthAddr}"`);
-    expect(profileText).toContain(`url: "${sandbox.mcpUrl}"`);
+    expect(profileText).toContain(`listen_addr: "${health}"`);
+    expect(profileText).toContain('url: "http://127.0.0.1:8787/mcp"');
     expect(profileText).toContain(`Authorization: "file:${authHeader}"`);
     expect(profileText.match(/Authorization:/g)).toHaveLength(2);
     expect(await readFile(rawPat, "utf8")).toMatch(/^mmf_pat_dry_run_[A-Za-z0-9_-]+\n$/);
@@ -274,7 +285,7 @@ describe.skipIf(!tunnelClientAvailable)("setup-openai-tunnel.sh", () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("CHECK tunnel_id                PASS");
-    expect(result.stdout).toContain(`CHECK mcp_target               PASS ${sandbox.mcpUrl}`);
+    expect(result.stdout).toContain("CHECK mcp_target               PASS http://127.0.0.1:8787/mcp");
     expect(result.stdout + result.stderr).not.toContain("mmf_pat_dry_run");
     const artifactDir = result.stdout.match(/^Dry-run artifact directory: (.+)$/m)?.[1];
     const profile = await readFile(path.join(artifactDir!, "profiles", "mmf-hub.yaml"), "utf8");

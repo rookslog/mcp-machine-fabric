@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import nodePath from "node:path";
@@ -16,7 +17,7 @@ import { AGENT_TOOLS, findAgentTool } from "../shared/tools.js";
 import { VERSION } from "../version.js";
 import { runFsTool, type FsToolName } from "./fs-tools.js";
 import { JobManager, type JobReadResult, type JobRecord } from "./jobs.js";
-import { checkExec, checkPath, PolicyError, type Policy } from "./policy.js";
+import { checkExec, checkPath, isWithin, normalizePolicy, PolicyError, type Policy } from "./policy.js";
 import { ResultCache, type CachedResult } from "./result-cache.js";
 import { StateLock } from "./state-lock.js";
 
@@ -37,6 +38,7 @@ export interface AgentOptions {
   token: string;
   policy: Policy;
   stateDir: string;
+  tokenFile?: string;
   capacity?: number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
   /** Finished jobs older than this are deleted from disk (default 7 days). */
@@ -74,10 +76,12 @@ export class Executor {
     stateDir: string,
     readonly capacity = 16,
   ) {
+    policy.deny_paths = [...(policy.deny_paths ?? []), nodePath.resolve(stateDir)];
     this.jobs = new JobManager({ stateDir: nodePath.join(stateDir, "jobs") });
   }
 
   async init(): Promise<void> {
+    Object.assign(this.policy, await normalizePolicy(this.policy));
     await this.jobs.init();
   }
 
@@ -171,6 +175,14 @@ export class Executor {
   }
 }
 
+function realpathOrSelf(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
 /** Outbound connection to the hub with reconnect, heartbeat replies, and recovery. */
 export class Agent {
   readonly executor: Executor;
@@ -194,6 +206,14 @@ export class Agent {
   private connectedResolvers: Array<() => void> = [];
 
   constructor(private opts: AgentOptions) {
+    if (opts.tokenFile) {
+      const tokenFile = nodePath.resolve(opts.tokenFile);
+      opts.policy.deny_paths = [...(opts.policy.deny_paths ?? []), tokenFile];
+      // Hide the folder too (temporary or older copies of the token), unless a
+      // root is that folder or lies inside it: then every file would be denied.
+      const folder = realpathOrSelf(nodePath.dirname(tokenFile));
+      if (!opts.policy.roots.some((root) => isWithin(folder, realpathOrSelf(root)))) opts.policy.deny_paths.push(folder);
+    }
     this.executor = new Executor(opts.policy, opts.stateDir, opts.capacity);
     this.cache = new ResultCache(nodePath.join(opts.stateDir, "results"), this.startedAt);
     this.backoff = opts.minBackoffMs ?? 1000;
@@ -211,7 +231,7 @@ export class Agent {
       platform: process.platform,
       arch: process.arch,
       tools: AGENT_TOOLS.map((t) => t.name),
-      policy: { read_only: this.opts.policy.read_only, roots: this.opts.policy.roots, allow_exec: this.opts.policy.allow_exec },
+      policy: { read_only: this.opts.policy.read_only, roots: this.opts.policy.roots, allow_exec: this.opts.policy.allow_exec, deny_paths: this.opts.policy.deny_paths },
       started_at: this.startedAt,
       state_id: this.stateId,
     };
@@ -219,6 +239,10 @@ export class Agent {
 
   async start(): Promise<void> {
     if (this.stopped) throw new Error("cannot restart a stopped Agent instance");
+    Object.assign(this.opts.policy, await normalizePolicy(this.opts.policy));
+    if (this.opts.policy.roots.some((root) => this.opts.policy.deny_paths?.some((denied) => isWithin(root, denied)))) {
+      this.log("WARNING: an allowed root contains private Machine Fabric paths; those paths remain denied");
+    }
     await mkdir(this.opts.stateDir, { recursive: true, mode: 0o700 });
     this.stateLock = await StateLock.acquire(this.opts.stateDir);
     try {

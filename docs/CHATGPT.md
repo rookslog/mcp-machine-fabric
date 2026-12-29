@@ -143,7 +143,7 @@ The tailnet owner/admin must enable HTTPS and Funnel/Serve permissions for the n
    node ~/.local/opt/mcp-machine-fabric/current/dist/cli.js passphrase
    ```
 
-   Enter a passphrase of at least 12 characters on stdin and finish with Ctrl-D. Do not put it on the command line or in `hub.env`.
+   Type a passphrase of at least 12 characters (nothing is shown), press Enter, then type it again and press Enter; Ctrl-D cancels. Do not put it on the command line or in `hub.env`.
 
 3. Restart the hub so it advertises the public HTTPS issuer/resource URLs, then enable Funnel:
 
