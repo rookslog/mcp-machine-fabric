@@ -34,6 +34,14 @@ All notable changes to this project are documented in this file.
 - Unavailable/denied requests finalize directly as `not_dispatched`, preserving
   retry behavior under terminal-state guards. Legacy unresolved history migrates
   conservatively, so uncertain acknowledgement history keeps its key.
+- Isolate OpenAI tunnel setup tests from host health port 8082 and the live MCP
+  endpoint; an occupied health port must still fail preflight and preserve files.
+- Run tunnel setup tests with deterministic doctor stubs by default, with
+  `MMF_TUNNEL_CLIENT_REAL=1` adding an installed-client pass and
+  `TUNNEL_CLIENT_BIN` selecting a separate executable. Retain both 0.0.9's narrow
+  OAuth-404 exception and 0.0.16's native acceptance of absent OAuth metadata.
+- Exercise production EnvironmentFile parsing as data and record every rollback
+  restoration attempt, including those after an injected restoration failure.
 
 ### Documentation
 
@@ -43,6 +51,8 @@ All notable changes to this project are documented in this file.
   backup permissions, and automated procedure tests with explicit missing-CLI
   skips. Service-manager, Docker restore, macOS runtime and schema-change
   rollback remain outside this exercise.
+- State the minimum tunnel-client version (0.0.9), locally qualified versions
+  (0.0.9 and 0.0.16), and owner steps for a conflicting health port.
 
 ### Operations
 
