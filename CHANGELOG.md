@@ -46,9 +46,9 @@ All notable changes to this project are documented in this file.
 
 ### Operations
 
-- Agents use a portable exclusive `agent.lock` PID file and drain handlers on
-  graceful stop. After a crash, stale locks require explicit offline removal;
-  see [delivery semantics](docs/PROTOCOL.md#request-lifecycle).
+- Agents hold an exclusive lock on their state directory and drain handlers on
+  graceful stop. The lock ends with the process, so a crashed agent restarts by
+  itself; see [delivery semantics](docs/PROTOCOL.md#request-lifecycle).
 
 ## 0.1.0 - 2026-10-08
 

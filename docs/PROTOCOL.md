@@ -67,15 +67,13 @@ Rules:
    Otherwise uncertainty and the idempotency key remain. Acknowledgement
    history survives disconnects and hub restarts; cache expiry cannot erase it.
 
-   An agent exclusively owns its state directory using atomic creation of
-   `agent.lock` (PID plus an open descriptor). Startup refuses another owner,
+   An agent exclusively owns its state directory through an open exclusive
+   SQLite transaction on `agent-lock.db`. Startup refuses another owner,
    including another instance in the same process or a directory alias. Stop
    closes the socket and drains outstanding handlers before releasing the lock.
    This exclusion is enforced by the agent, not by the hub's token-replacement
-   behavior. To avoid a check/unlink race on Linux and macOS without native
-   modules, stale locks are **not automatically removed**. After a crash, an
-   operator must stop all agents using that directory, confirm its recorded PID
-   is gone, and remove only that directory's `agent.lock` before restarting.
+   behavior. The operating system drops the lock when the process ends, so an
+   agent restarts normally after a crash.
 
    The horizon is persisted before expired completed/failed receipts are
    removed; running receipts are retained. It starts at state-directory creation

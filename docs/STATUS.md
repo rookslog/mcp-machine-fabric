@@ -74,8 +74,9 @@ recorded in the DELIVERY-FIXES-sol lane report; independent lead/Opus re-review,
 macOS CI, and deployment remain separate gates. The branch changes are left
 uncommitted for the lead by instruction.
 
-The new state-directory lock is retained until graceful handler drain. A crash
-leaves a stale lock requiring offline operator removal. Existing pre-horizon
+The new state-directory lock is retained until graceful handler drain. The
+operating system drops it when the process ends, so a crashed agent restarts
+without operator action. Existing pre-horizon
 cache directories and legacy unknown ledger rows migrate conservatively;
 manual state deletion, filesystem rollback and cross-host clock skew remain
 outside the local runtime qualification. See [PROTOCOL.md](PROTOCOL.md#request-lifecycle).

@@ -1,4 +1,4 @@
-import { readFile, unlink, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 import WebSocket from "ws";
 import { expect, test } from "vitest";
@@ -93,8 +93,6 @@ test("same-state agent restart cannot classify a received call as not_dispatched
     await waitFor(async () => readFile(started, "utf8").then(() => true).catch(() => false));
 
     await killAgentProcess(child);
-    // Only this test's confirmed-dead child owns this temporary stale lock.
-    await unlink(nodePath.join(h.agents.alpha.stateDir, "agent.lock"));
     const interrupted = await pending;
     expect(interrupted.structuredContent?.state).toBe("dispatched_unknown");
 

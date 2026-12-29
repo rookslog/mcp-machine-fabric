@@ -101,9 +101,10 @@ test("a replacement sharing the state directory cannot attest non-receipt while 
   }
 });
 
-test("state directory ownership excludes other processes and aliases, and refuses stale locks", async () => {
+test("state directory ownership excludes other processes and aliases, and frees after a crash", async () => {
   const h = await makeHarness(["alpha"]);
   let child: ChildProcess | undefined;
+  let recovered: Agent | undefined;
   try {
     const old = await h.startAgent("alpha");
     const options = { hubUrl: h.url.replace(/^http/, "ws") + "/agent", token: h.agents.alpha.token, stateDir: h.agents.alpha.stateDir, policy: old.executor.policy };
@@ -117,10 +118,13 @@ test("state directory ownership excludes other processes and aliases, and refuse
     await expect(new Agent({ ...options, stateDir: alias }).start()).rejects.toThrow(/state directory.*lock/i);
     await old.stop();
     child = await startAgentProcess(options);
-    await expect(new Agent(options).start()).rejects.toThrow(/live pid/);
+    await expect(new Agent(options).start()).rejects.toThrow(/another running agent/);
     await killAgentProcess(child);
-    await expect(new Agent(options).start()).rejects.toThrow(/dead pid/);
+    recovered = new Agent(options);
+    await recovered.start();
+    await expect(new Agent(options).start()).rejects.toThrow(/another running agent/);
   } finally {
+    if (recovered) await recovered.stop();
     if (child) await killAgentProcess(child);
     await h.cleanup();
   }
