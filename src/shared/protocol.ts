@@ -54,7 +54,7 @@ export interface AgentInfo {
   /** Tool names this agent can execute. */
   tools: string[];
   /** Summary of local policy so clients can see scope without probing. */
-  policy: { read_only: boolean; roots: string[]; allow_exec: boolean };
+  policy: { read_only: boolean; roots: string[]; allow_exec: boolean; deny_paths?: string[] };
   /** Agent wall-clock start (ISO), used to detect agent restarts. */
   started_at: string;
   /**
@@ -70,7 +70,7 @@ export type AgentToHub =
   | { type: "hello"; info: AgentInfo }
   | { type: "accepted"; request_id: string }
   | { type: "result"; request_id: string; outcome: ToolOutcome; duration_ms: number }
-  | { type: "recovered"; request_id: string; state: "completed" | "failed" | "running" | "unknown"; outcome?: ToolOutcome }
+  | { type: "recovered"; request_id: string; state: "completed" | "failed" | "running" | "unknown"; outcome?: ToolOutcome; retained_since?: string }
   | { type: "health"; executor: ExecutorHealth }
   | { type: "pong"; nonce: string };
 
